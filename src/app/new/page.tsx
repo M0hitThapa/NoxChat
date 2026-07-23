@@ -1,9 +1,33 @@
 "use client"
-import { useState } from "react"
+import { nanoid } from "nanoid"
+import { useEffect, useState } from "react"
+
+const ANIMALS = ["wolf", "tiger", "lion", "cheetah", "eagle", "owl"]
+const STORAGE_KEY = "chat_username"
+
+const generateUsername = () => {
+  const word = ANIMALS[Math.floor(Math.random() * ANIMALS.length)]
+  return `anonymous-${word}-${nanoid(5)}`
+}
 
 
 export default function NewPage() {
   const [username, setUsername] = useState("")
+
+  useEffect(() => {
+    const main = () => {
+      const stored = localStorage.getItem(STORAGE_KEY)
+      if (stored) {
+        setUsername(stored)
+        return
+      }
+      const generated = generateUsername()
+      localStorage.setItem(STORAGE_KEY, generated)
+      setUsername(generated)
+
+    }
+main()
+  }, [])
   return (
     <main className="flex flex-col min-h-screen items-center justify-center p-4">
       <div className="w-full max-w-md mx-auto flex flex-col justify-center gap-5 ">
@@ -15,7 +39,7 @@ export default function NewPage() {
             </div>
           </div>
         </div>
-        <button className="px-4 py-1.5 cursor-pointer  bg-linear-to-t from-emerald-900 to-emerald-700 hover:from-emerald-800 hover:to-emerald-600 hover:outline-emerald-700 transition duration-300 text-white rounded-full outline-2 outline-emerald-800">
+        <button className="px-4 py-1.5 disabled:opacity-50 cursor-pointer  bg-linear-to-t from-green-900 to-green-700 hover:from-green-800 hover:to-green-600 hover:outline-green-700 transition duration-300 text-white rounded-full outline-2 outline-green-800">
           create secure room
         </button>
 
