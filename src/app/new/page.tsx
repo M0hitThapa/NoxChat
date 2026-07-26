@@ -39,7 +39,7 @@ main()
             </div>
           </div>
         </div>
-        <button className="px-4 py-1.5 disabled:opacity-50 cursor-pointer  bg-linear-to-t from-green-900 to-green-700 hover:from-green-800 hover:to-green-600 hover:outline-green-700 transition duration-300 text-white rounded-full outline-2 outline-green-800">
+        <button className="px-4 py-1.5 disabled:opacity-50 cursor-pointer  bg-linear-to-t from-neutral-900 to-neutral-700 hover:from-neutral-800 hover:to-neutral-600 hover:outline-neutral-700 transition duration-300 text-white rounded-full outline-2 outline-neutral-800">
           create secure room
         </button>
 

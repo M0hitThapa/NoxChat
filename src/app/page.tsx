@@ -18,7 +18,7 @@ export default function Home() {
           </span>
         </p>
         <div className="flex  items-center justify-center">
-          <Link href="/new" className="px-4 py-1.5 bg-linear-to-t from-green-900 to-green-700 hover:from-green-800 hover:to-green-600 hover:outline-green-700 transition duration-300 text-white rounded-full outline-2 outline-green-800">
+          <Link href="/new" className="px-4 py-1.5 bg-linear-to-t from-neutral-900 to-neutral-700 hover:from-neutral-800 hover:to-neutral-600 hover:outline-neutral-700 transition duration-300 text-white rounded-full outline-2 outline-neutral-800">
             Create Room
           </Link>
 
