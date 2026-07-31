@@ -1,6 +1,10 @@
 "use client"
+import { client } from "@/lib/client"
+import { useMutation } from "@tanstack/react-query"
 import { nanoid } from "nanoid"
+import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
+
 
 const ANIMALS = ["wolf", "tiger", "lion", "cheetah", "eagle", "owl"]
 const STORAGE_KEY = "chat_username"
@@ -13,6 +17,7 @@ const generateUsername = () => {
 
 export default function NewPage() {
   const [username, setUsername] = useState("")
+  const router = useRouter()
 
   useEffect(() => {
     const main = () => {
@@ -28,6 +33,15 @@ export default function NewPage() {
     }
 main()
   }, [])
+
+  const {mutate:createRoom} = useMutation({
+    mutationFn: async () => {
+      const res = await client.room.create.post()
+      if (res.status === 200) {
+        router.push(`/room/${res.data?.roomId}`)
+      }
+    }
+  })
   return (
     <main className="flex flex-col min-h-screen items-center justify-center p-4">
       <div className="w-full max-w-md mx-auto flex flex-col justify-center gap-5 ">
@@ -39,7 +53,7 @@ main()
             </div>
           </div>
         </div>
-        <button className="px-4 py-1.5 disabled:opacity-50 cursor-pointer  bg-linear-to-t from-neutral-900 to-neutral-700 hover:from-neutral-800 hover:to-neutral-600 hover:outline-neutral-700 transition duration-300 text-white rounded-full outline-2 outline-neutral-800">
+        <button onClick={() => createRoom()} className="px-4 py-1.5 disabled:opacity-50 cursor-pointer  bg-linear-to-t from-neutral-900 to-neutral-700 hover:from-neutral-800 hover:to-neutral-600 hover:outline-neutral-700 transition duration-300 text-white rounded-full outline-2 outline-neutral-800">
           create secure room
         </button>
 
