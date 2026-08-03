@@ -53,7 +53,7 @@ main()
             </div>
           </div>
         </div>
-        <button onClick={() => createRoom()} className="px-4 py-1.5 disabled:opacity-50 cursor-pointer  bg-linear-to-t from-neutral-900 to-neutral-700 hover:from-neutral-800 hover:to-neutral-600 hover:outline-neutral-700 transition duration-300 text-white rounded-full outline-2 outline-neutral-800">
+        <button onClick={() => createRoom()} className="px-3 disabled:opacity-50 py-1.5 text-white cursor-pointer text-shadow-sm transition duration-300 font-medium rounded-full outline-2 outline-neutral-500 bg-gradient-to-t from-neutral-500 to-neutral-700 hover:from-neutral-600 hover:to-neutral-800 hover:outline-neutral-600">
           create secure room
         </button>
 

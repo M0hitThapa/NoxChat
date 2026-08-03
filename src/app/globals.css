@@ -6,3 +6,7 @@ body {
 
   font-family: var(--font-rubik)
 }
+
+.squircle {
+    corner-shape: squircle;
+}
