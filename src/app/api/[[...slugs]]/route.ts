@@ -12,7 +12,7 @@ const rooms = new Elysia({ prefix: "/room" }).post("/create", async () => {
     createdAt:Date.now()
   })
 
-  await redis.expire(`metaL${roomId}`, ROOM_TTL_SECONDS)
+  await redis.expire(`meta:${roomId}`, ROOM_TTL_SECONDS)
   return {roomId}
 })
 
