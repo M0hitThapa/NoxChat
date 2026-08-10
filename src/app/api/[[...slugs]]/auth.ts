@@ -31,5 +31,5 @@ export const AuthMiddleware = new Elysia({ name: "auth" }).error({ AuthError }).
       throw new AuthError("Invalid token")
     }
 
-    return {auth: {roomId, token.connected}}
+    return {auth: {roomId, token , connected}}
 }))
