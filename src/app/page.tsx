@@ -28,9 +28,7 @@ export default function Home() {
         </div>
 
       </div>
-      <div>
-         <Image src="/hero-bg.jpg" alt="background-image" height={1000} width={1000} className="w-275 outline-12 rounded-md outline-neutral-100 " />
-       </div>
+
    </main>
   );
 }
