@@ -66,39 +66,46 @@ const messages = new Elysia({ prefix: "/messages" })
   .post(
     "/",
     async ({ body, auth }) => {
-      const { sender, text } = body;
+      const { id, sender, text } = body;
       const { roomId } = auth;
-      const roomExists = await redis.exists(`meta:${roomId}`);
+      // -2 means the room is gone, so this also checks that it exists
+      const remaining = await redis.ttl(`meta:${roomId}`);
 
-      if (!roomExists) {
+      if (remaining <= 0) {
         throw new Error("Room does not exists");
       }
 
       const message: Message = {
-        id: nanoid(),
+        id,
         sender,
         text,
         timeStamp: Date.now(),
         roomId,
       };
 
-      await redis.rpush(`messages:${roomId}`, {
-        ...message,
-        token: auth.token,
-      });
+      await redis
+        .multi()
+        .rpush(`messages:${roomId}`, { ...message, token: auth.token })
+        .expire(`messages:${roomId}`, remaining)
+        .exec();
       await realtime.channel(roomId).emit("chat.message", message);
 
-      const remaining = await redis.ttl(`meta:${roomId}`);
+      // After the emit, which is what creates the channel's key
+      await redis
+        .pipeline()
+        .expire(`history:${roomId}`, remaining)
+        .expire(roomId, remaining)
+        .exec();
 
-      await redis.expire(`messages:${roomId}`, remaining);
-      await redis.expire(`history:${roomId}`, remaining);
-      await redis.expire(roomId, remaining);
+      return { message };
     },
     {
       query: z.object({
         roomId: z.string(),
       }),
       body: z.object({
+        // Chosen by the sender, to match its on-screen copy with the saved one
+        id: z.nanoid(),
         sender: z.string().max(100),
         text: z.string().max(1000),
       }),

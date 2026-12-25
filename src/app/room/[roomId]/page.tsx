@@ -1,10 +1,12 @@
 "use client";
 
-import { Attachment } from "@/components/attachment";
+import { Attachment, PendingAttachment } from "@/components/attachment";
 import { FilePreview } from "@/components/file-preview";
 import { useUserName } from "@/hooks/use-username";
 import { client } from "@/lib/client";
+import type { Message } from "@/lib/realtime";
 import { useRealtime } from "@/lib/realtime-client";
+import { shrinkImage } from "@/lib/shrink-image";
 import { useUpload } from "@/lib/upload-hooks";
 import {
   IconArrowUp,
@@ -14,7 +16,7 @@ import {
   IconPaperclip,
   IconTrash,
 } from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { nanoid } from "nanoid";
 import { useParams, useRouter } from "next/navigation";
@@ -98,30 +100,63 @@ const Page = () => {
   });
 
   const bottomRef = useRef<HTMLDivElement>(null);
-  const messageCount = messages?.messages.length;
+  // Sent messages that the server has not confirmed yet
+  const [outbox, setOutbox] = useState<{ id: string; text: string }[]>([]);
+  const [sendError, setSendError] = useState(false);
+  const sending = outbox.filter(
+    (item) => !messages?.messages.some((msg) => msg.id === item.id),
+  );
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "nearest" });
-  }, [messageCount]);
 
-  const { mutate: sendMessage, isPending } = useMutation({
-    mutationFn: async ({ text }: { text: string }) => {
-      await client.messages.post(
-        {
-          sender: username,
-          text,
-        },
-        {
-          query: { roomId },
-        },
+  const queryClient = useQueryClient();
+  const addMessage = async (message: Message) => {
+    const queryKey = ["messages", roomId];
+    // Nothing loaded yet to add to
+    if (!queryClient.getQueryData(queryKey)) {
+      refetch();
+      return;
+    }
+    // A fetch already under way could overwrite this with an older list
+    await queryClient.cancelQueries({ queryKey });
+    queryClient.setQueryData<{ messages: Message[] }>(queryKey, (old) =>
+      !old || old.messages.some((msg) => msg.id === message.id)
+        ? old
+        : { messages: [...old.messages, message] },
+    );
+  };
+
+  const { mutate: sendMessage } = useMutation({
+    mutationFn: async ({ id, text }: { id: string; text: string }) => {
+      const res = await client.messages.post(
+        { id, sender: username, text },
+        { query: { roomId } },
       );
-      setInput("");
+      if (res.error) throw res.error;
+      return res.data;
+    },
+    onSuccess: async ({ message }, { id }) => {
+      await addMessage(message);
+      setOutbox((prev) => prev.filter((item) => item.id !== id));
+    },
+    onError: (_error, { id, text }) => {
+      setOutbox((prev) => prev.filter((item) => item.id !== id));
+      // Put the text back so it can be sent again
+      setInput((current) => (current ? `${text}\n${current}` : text));
+      setSendError(true);
     },
   });
 
   // Picked files wait here, previewed above the input, until they are sent
   const [picked, setPicked] = useState<{ id: string; file: File }[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Your own images, by attachment id, so they are not downloaded again
+  const [localUrls, setLocalUrls] = useState<Record<string, string>>({});
+  const localUrlsRef = useRef<string[]>([]);
+  useEffect(() => {
+    const urls = localUrlsRef.current;
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
+
   const {
     start: startUpload,
     uploads,
@@ -133,11 +168,33 @@ const Page = () => {
     // it: otherwise re-picking a file here could resume another room's upload.
     endpoint: `/api/upload?roomId=${encodeURIComponent(roomId)}`,
     headers: () => ({ "x-sender": username }),
-    onDone: (upload) => {
+    onDone: async (upload) => {
+      const message = upload.blob.data?.message;
+      if (message?.attachment) {
+        if (upload.file.type.startsWith("image/")) {
+          const url = URL.createObjectURL(upload.file);
+          localUrlsRef.current.push(url);
+          const { id } = message.attachment;
+          setLocalUrls((prev) => ({ ...prev, [id]: url }));
+        }
+        await addMessage(message);
+      } else {
+        await refetch();
+      }
       clearUpload(upload.id);
-      refetch();
     },
+    // The message may have been saved even though the answer was lost
+    onError: () => refetch(),
   });
+  const pendingUploads = uploads.filter((upload) => !upload.error);
+  const failedUploads = uploads.filter((upload) => upload.error);
+
+  const messageCount =
+    (messages?.messages.length ?? 0) + sending.length + pendingUploads.length;
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: "nearest" });
+  }, [messageCount]);
 
   const { mutate: destroyRoom } = useMutation({
     mutationFn: async () => {
@@ -148,9 +205,18 @@ const Page = () => {
   useRealtime({
     channels: [roomId],
     events: ["chat.message", "chat.destroy"],
-    onData: ({ event }) => {
+    onData: ({ event, data }) => {
       if (event === "chat.message") {
-        refetch();
+        const message = data as Message;
+        const stillSending =
+          message.sender === username &&
+          pendingUploads.some(
+            ({ file }) =>
+              file.name.slice(0, 255) === message.attachment?.name &&
+              file.size === message.attachment.size,
+          );
+        // Your own file is added when its upload finishes
+        if (!stillSending) addMessage(message);
       }
       if (event === "chat.destroy") {
         router.push("/new?destroyed=true");
@@ -165,16 +231,21 @@ const Page = () => {
 
     // The uploader refuses these without storing them and says why
     startUpload({ files: files.filter(isRefused) });
-    setPicked((prev) => [
-      ...prev,
-      ...files
-        .filter((file) => !isRefused(file))
-        .map((file) => ({ id: nanoid(), file })),
-    ]);
+    const accepted = files
+      .filter((file) => !isRefused(file))
+      .map((file) => ({ id: nanoid(), file }));
+    setPicked((prev) => [...prev, ...accepted]);
+    // If sent before this finishes, the original goes
+    accepted.forEach(async ({ id, file }) => {
+      const smaller = await shrinkImage(file);
+      setPicked((prev) =>
+        prev.map((item) => (item.id === id ? { id, file: smaller } : item)),
+      );
+    });
     inputRef.current?.focus();
   };
 
-  const canSend = (!!input.trim() || picked.length > 0) && !isPending;
+  const canSend = !!input.trim() || picked.length > 0;
 
   const submit = () => {
     if (!canSend) return;
@@ -183,7 +254,13 @@ const Page = () => {
       setPicked([]);
     }
     const text = input.trim();
-    if (text) sendMessage({ text });
+    if (text) {
+      const id = nanoid();
+      setOutbox((prev) => [...prev, { id, text }]);
+      setInput("");
+      setSendError(false);
+      sendMessage({ id, text });
+    }
     inputRef.current?.focus();
   };
 
@@ -244,7 +321,7 @@ const Page = () => {
 
         <div className="flex min-h-0 flex-1 flex-col p-3">
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-2 [scrollbar-width:none]">
-            {messages?.messages.length === 0 && (
+            {messages?.messages.length === 0 && sending.length === 0 && pendingUploads.length === 0 && (
               <p className="flex h-full items-center justify-center text-center font-serif text-base font-semibold italic text-stone-600">
                 No messages yet, please start chatting
               </p>
@@ -259,7 +336,12 @@ const Page = () => {
                 >
                   {msg.attachment ? (
                     <div className="min-w-0 max-w-[85%]">
-                      <Attachment own roomId={roomId} attachment={msg.attachment} />
+                      <Attachment
+                        own
+                        roomId={roomId}
+                        attachment={msg.attachment}
+                        localUrl={localUrls[msg.attachment.id]}
+                      />
                     </div>
                   ) : (
                     <p className="min-w-0 max-w-[85%] whitespace-pre-wrap wrap-break-word rounded-xl rounded-br-none border-2 border-black bg-sun px-3 py-1.5 text-sm font-medium">
@@ -286,12 +368,42 @@ const Page = () => {
                 </div>
               ),
             )}
+            {sending.map((item) => (
+              <div key={item.id} className="flex min-w-0 items-end justify-end gap-2">
+                <div className="flex min-w-0 max-w-[85%] flex-col items-end opacity-60">
+                  <p className="min-w-0 max-w-full whitespace-pre-wrap wrap-break-word rounded-xl rounded-br-none border-2 border-black bg-sun px-3 py-1.5 text-sm font-medium">
+                    {item.text}
+                  </p>
+                  <span className="text-xs text-stone-600">sending…</span>
+                </div>
+                <Avatar own />
+              </div>
+            ))}
+            {pendingUploads.map((upload) => (
+              <div key={upload.id} className="flex min-w-0 items-end justify-end gap-2">
+                <div className="min-w-0 max-w-[85%]">
+                  <PendingAttachment
+                    file={upload.file}
+                    percent={upload.percent}
+                    onCancel={
+                      upload.pending && upload.status !== "finishing"
+                        ? () => {
+                            upload.cancel();
+                            clearUpload(upload.id);
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
+                <Avatar own />
+              </div>
+            ))}
             <div ref={bottomRef} />
           </div>
 
-          {(uploads.length > 0 || picked.length > 0) && (
+          {(failedUploads.length > 0 || picked.length > 0) && (
             <ul className="flex shrink-0 gap-2 overflow-x-auto px-1 pb-2 [scrollbar-width:none]">
-              {uploads.map((upload) => (
+              {failedUploads.map((upload) => (
                 <FilePreview
                   key={upload.id}
                   file={upload.file}
@@ -312,6 +424,12 @@ const Page = () => {
                 />
               ))}
             </ul>
+          )}
+
+          {sendError && (
+            <p role="alert" className="px-1 pb-1 text-xs font-semibold text-berry">
+              Message not sent. Please try again.
+            </p>
           )}
 
           <div className="shrink-0 rounded-2xl border-2 border-black bg-paper focus-within:shadow-[3px_3px_0_#111]">

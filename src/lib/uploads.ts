@@ -123,5 +123,8 @@ export const uploads = uploadHandler({
     } catch (error) {
       console.error("[uploads] could not notify room", error);
     }
+
+    // Lets the sender show the message without downloading the list again
+    return { message };
   },
 });

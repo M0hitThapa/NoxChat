@@ -194,48 +194,41 @@ export function FlowerField() {
     let dpr = 1;
     let w = 0;
     let h = 0;
-    const resize = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      w = canvas.clientWidth;
-      h = canvas.clientHeight;
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      gl.viewport(0, 0, canvas.width, canvas.height);
-    };
-    resize();
-    const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
 
     // pointer + trail state (CSS px, origin top-left)
-    const target = { x: w * 0.75, y: h * 0.7 };
-    const head = { x: target.x, y: target.y };
-    let lastMove = -1e9;
+    const target = { x: 0, y: 0 };
+    const head = { x: 0, y: 0 };
     const history: { x: number; y: number }[] = [];
     const trailData = new Float32Array(TRAIL * 3);
 
-    const onMove = (e: PointerEvent) => {
-      const r = canvas.getBoundingClientRect();
-      target.x = e.clientX - r.left;
-      target.y = e.clientY - r.top;
-      lastMove = performance.now();
-    };
-    window.addEventListener("pointermove", onMove);
-
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
+    let hovering = false;
+    let presence = 0; // 0 = at rest, 1 = fully bloomed
+    let time = 0; // only advances while animating
     let raf = 0;
     let frame = 0;
-    const t0 = performance.now();
 
-    const tick = () => {
-      const now = performance.now();
-      const time = (now - t0) / 1000;
-
-      // idle -> autopilot lissajous so the piece is never static
-      if (now - lastMove > 2200 && !reduce) {
-        target.x = w * (0.5 + 0.36 * Math.cos(time * 0.32));
-        target.y = h * (0.52 + 0.3 * Math.sin(time * 0.47 + 1.2));
+    const draw = () => {
+      for (let i = 0; i < TRAIL; i++) {
+        const p = history[i] ?? history[history.length - 1] ?? head;
+        const strength = history[i] ? Math.pow(1 - i / TRAIL, 1.4) : 0;
+        trailData[i * 3] = p.x * dpr;
+        trailData[i * 3 + 1] = (h - p.y) * dpr; // flip Y for GL
+        trailData[i * 3 + 2] = strength * presence;
       }
+
+      gl.uniform2f(uRes, canvas.width, canvas.height);
+      gl.uniform1f(uTime, time);
+      gl.uniform1f(uCell, 28 * dpr);
+      gl.uniform3fv(uTrail, trailData);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+
+    let last = 0;
+    const tick = (now: number) => {
+      const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
+      last = now;
+      time += dt;
+      presence = Math.max(0, Math.min(1, presence + (hovering ? dt : -dt) * 2));
 
       head.x += (target.x - head.x) * 0.07;
       head.y += (target.y - head.y) * 0.07;
@@ -245,28 +238,52 @@ export function FlowerField() {
         if (history.length > TRAIL) history.pop();
       }
 
-      for (let i = 0; i < TRAIL; i++) {
-        const p = history[i] ?? history[history.length - 1] ?? head;
-        const strength = history[i] ? Math.pow(1 - i / TRAIL, 1.4) : 0;
-        trailData[i * 3] = p.x * dpr;
-        trailData[i * 3 + 1] = (h - p.y) * dpr; // flip Y for GL
-        trailData[i * 3 + 2] = strength;
-      }
+      draw();
 
-      gl.uniform2f(uRes, canvas.width, canvas.height);
-      gl.uniform1f(uTime, time);
-      gl.uniform1f(uCell, 28 * dpr);
-      gl.uniform3fv(uTrail, trailData);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-      raf = requestAnimationFrame(tick);
+      // stop the loop once the pointer has left and the flowers have faded
+      raf = hovering || presence > 0 ? requestAnimationFrame(tick) : 0;
     };
-    raf = requestAnimationFrame(tick);
+
+    const resize = () => {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = canvas.clientWidth;
+      h = canvas.clientHeight;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      draw(); // resizing clears the canvas
+    };
+    resize();
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
+
+    const onMove = (e: PointerEvent) => {
+      const r = canvas.getBoundingClientRect();
+      target.x = e.clientX - r.left;
+      target.y = e.clientY - r.top;
+      hovering = true;
+      if (!raf) {
+        // start from the pointer, not from where it last left
+        head.x = target.x;
+        head.y = target.y;
+        history.length = 0;
+        last = performance.now();
+        raf = requestAnimationFrame(tick);
+      }
+    };
+    const onLeave = () => {
+      hovering = false;
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("blur", onLeave);
+    document.documentElement.addEventListener("pointerleave", onLeave);
 
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
       window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("blur", onLeave);
+      document.documentElement.removeEventListener("pointerleave", onLeave);
       gl.deleteProgram(prog);
       gl.deleteBuffer(buf);
     };
