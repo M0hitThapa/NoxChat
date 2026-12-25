@@ -1,12 +1,18 @@
 "use client";
 
 import type { Message } from "@/lib/realtime";
-import { IconDownload, IconFileText } from "@tabler/icons-react";
+import { IconDownload, IconFileText, IconX } from "@tabler/icons-react";
 import { formatBytes } from "@upstash/blob/react";
 import { useCallback, useState } from "react";
 
 // Image types every current browser can display
 const PREVIEWABLE = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+// Hidden until loaded: an empty image's border shows as a thick vertical line
+const imageClass = (loaded: boolean) =>
+  `h-52 max-w-full rounded-xl border-2 border-black object-cover ${
+    loaded ? "" : "invisible"
+  }`;
 
 export function Attachment({
   roomId,
@@ -21,20 +27,34 @@ export function Attachment({
   localUrl?: string;
 }) {
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const { id, name, type, size } = attachment;
   const url = `/api/messages/file/${encodeURIComponent(id)}?roomId=${encodeURIComponent(roomId)}`;
 
   if (PREVIEWABLE.includes(type) && !failed) {
     return (
-      <a href={url} target="_blank" rel="noreferrer" title={name} className="block w-fit max-w-full">
-        {/* eslint-disable-next-line @next/next/no-img-element -- private, short-lived URL */}
-        <img
-          src={localUrl ?? url}
-          alt={name}
-          onError={() => setFailed(true)}
-          className="h-52 max-w-full rounded-xl border-2 border-black object-cover"
-        />
-      </a>
+      <div className="relative w-fit max-w-full">
+        <a href={url} target="_blank" rel="noreferrer" title={name} className="block">
+          {/* eslint-disable-next-line @next/next/no-img-element -- private, short-lived URL */}
+          <img
+            src={localUrl ?? url}
+            alt={name}
+            onLoad={() => setLoaded(true)}
+            onError={() => setFailed(true)}
+            className={imageClass(loaded)}
+          />
+        </a>
+        {loaded && (
+          <a
+            href={`${url}&download=1`}
+            aria-label={`Download ${name}`}
+            title="Download"
+            className="absolute right-2 bottom-2 flex size-7 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black"
+          >
+            <IconDownload className="size-4" />
+          </a>
+        )}
+      </div>
     );
   }
 
@@ -58,17 +78,50 @@ export function Attachment({
   );
 }
 
-/** A file of yours that is still on its way. */
+/** Spinning ring around a cancel button. */
+function Loader({
+  name,
+  onCancel,
+  className,
+}: {
+  name: string;
+  /** Missing once it is too late to cancel */
+  onCancel?: () => void;
+  className: string;
+}) {
+  return (
+    <span className={`flex shrink-0 items-center justify-center rounded-full ${className}`}>
+      <span
+        role="status"
+        aria-label={`Sending ${name}`}
+        className="absolute inset-0.5 animate-spin rounded-full border-2 border-current/25 border-t-current"
+      />
+      {onCancel && (
+        <button
+          type="button"
+          onClick={onCancel}
+          aria-label={`Cancel sending ${name}`}
+          title="Cancel"
+          className="relative flex size-full cursor-pointer items-center justify-center rounded-full"
+        >
+          <IconX className="size-1/2" />
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** A file of yours that the server has not confirmed. */
 export function PendingAttachment({
   file,
-  percent,
+  loading,
   onCancel,
 }: {
   file: File;
-  percent: number;
-  /** Missing once it is too late to cancel */
+  loading: boolean;
   onCancel?: () => void;
 }) {
+  const [loaded, setLoaded] = useState(false);
   const showImage = useCallback(
     (img: HTMLImageElement) => {
       const url = URL.createObjectURL(file);
@@ -78,29 +131,36 @@ export function PendingAttachment({
     [file],
   );
 
-  return (
-    <div className="flex min-w-0 flex-col items-end">
-      {PREVIEWABLE.includes(file.type) ? (
-        // eslint-disable-next-line @next/next/no-img-element -- local file
-        <img
-          ref={showImage}
-          alt={file.name}
-          className="h-52 max-w-full rounded-xl border-2 border-black object-cover opacity-60"
+  return PREVIEWABLE.includes(file.type) ? (
+    <div className="relative w-fit max-w-full">
+      {/* eslint-disable-next-line @next/next/no-img-element -- local file */}
+      <img
+        ref={showImage}
+        alt={file.name}
+        onLoad={() => setLoaded(true)}
+        className={imageClass(loaded)}
+      />
+      {loading && loaded && (
+        <Loader
+          name={file.name}
+          onCancel={onCancel}
+          className="absolute inset-0 m-auto size-11 bg-black/60 text-white"
         />
-      ) : (
-        <div className="flex max-w-full items-center gap-3 rounded-xl rounded-br-none border-2 border-black bg-sun px-3 py-2 text-sm font-medium opacity-60">
-          <IconFileText className="size-6 shrink-0" />
-          <span className="truncate">{file.name}</span>
-        </div>
       )}
-      <span className="text-xs text-stone-600">
-        sending… {Math.round(percent)}%
-        {onCancel && (
-          <button type="button" onClick={onCancel} className="ml-2 cursor-pointer underline">
-            Cancel
-          </button>
-        )}
+    </div>
+  ) : (
+    <div className="flex w-fit max-w-full items-center gap-3 rounded-xl rounded-br-none border-2 border-black bg-sun px-3 py-2 text-sm font-medium">
+      {loading ? (
+        <Loader name={file.name} onCancel={onCancel} className="relative size-6" />
+      ) : (
+        <IconFileText className="size-6 shrink-0" />
+      )}
+      <span className="min-w-0">
+        <span className="block truncate">{file.name}</span>
+        <span className="block text-xs opacity-70">{formatBytes(file.size)}</span>
       </span>
+      {/* Keeps the width the same once the download icon appears */}
+      <span aria-hidden className="size-4 shrink-0" />
     </div>
   );
 }

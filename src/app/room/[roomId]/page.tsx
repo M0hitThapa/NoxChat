@@ -1,7 +1,9 @@
 "use client";
 
 import { Attachment, PendingAttachment } from "@/components/attachment";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FilePreview } from "@/components/file-preview";
+import { ShareDialog } from "@/components/share-dialog";
 import { useUserName } from "@/hooks/use-username";
 import { client } from "@/lib/client";
 import type { Message } from "@/lib/realtime";
@@ -10,10 +12,9 @@ import { shrinkImage } from "@/lib/shrink-image";
 import { useUpload } from "@/lib/upload-hooks";
 import {
   IconArrowUp,
-  IconCheck,
-  IconCopy,
   IconMicrophone,
   IconPaperclip,
+  IconShare,
   IconTrash,
 } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,11 +44,35 @@ function Avatar({ own }: { own?: boolean }) {
   );
 }
 
+function SendFailed({
+  reason,
+  onRetry,
+  onRemove,
+}: {
+  reason?: string;
+  onRetry: () => void;
+  onRemove?: () => void;
+}) {
+  return (
+    <span role="alert" title={reason} className="text-xs font-semibold text-berry">
+      Failed to send
+      <button type="button" onClick={onRetry} className="ml-2 cursor-pointer underline">
+        Retry
+      </button>
+      {onRemove && (
+        <button type="button" onClick={onRemove} className="ml-2 cursor-pointer underline">
+          Remove
+        </button>
+      )}
+    </span>
+  );
+}
+
 const iconButton =
   "flex size-7 cursor-pointer items-center justify-center rounded-full text-stone-700 hover:bg-black/10 hover:text-black disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
 
 const Page = () => {
-  const [copy, setCopy] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [input, setInput] = useState("");
   const router = useRouter();
@@ -101,8 +126,9 @@ const Page = () => {
 
   const bottomRef = useRef<HTMLDivElement>(null);
   // Sent messages that the server has not confirmed yet
-  const [outbox, setOutbox] = useState<{ id: string; text: string }[]>([]);
-  const [sendError, setSendError] = useState(false);
+  const [outbox, setOutbox] = useState<
+    { id: string; text: string; failed?: boolean }[]
+  >([]);
   const sending = outbox.filter(
     (item) => !messages?.messages.some((msg) => msg.id === item.id),
   );
@@ -138,13 +164,23 @@ const Page = () => {
       await addMessage(message);
       setOutbox((prev) => prev.filter((item) => item.id !== id));
     },
-    onError: (_error, { id, text }) => {
-      setOutbox((prev) => prev.filter((item) => item.id !== id));
-      // Put the text back so it can be sent again
-      setInput((current) => (current ? `${text}\n${current}` : text));
-      setSendError(true);
+    onError: (_error, { id }) => {
+      setOutbox((prev) =>
+        prev.map((item) =>
+          item.id === id ? { ...item, failed: true } : item,
+        ),
+      );
+      // It may have been saved even though the answer was lost
+      refetch();
     },
   });
+
+  const retryMessage = ({ id, text }: { id: string; text: string }) => {
+    setOutbox((prev) =>
+      prev.map((item) => (item.id === id ? { id, text } : item)),
+    );
+    sendMessage({ id, text });
+  };
 
   // Picked files wait here, previewed above the input, until they are sent
   const [picked, setPicked] = useState<{ id: string; file: File }[]>([]);
@@ -186,20 +222,40 @@ const Page = () => {
     // The message may have been saved even though the answer was lost
     onError: () => refetch(),
   });
+  // These never leave this device
+  const isRefused = (file: File) =>
+    file.type.startsWith("video/") ||
+    file.size > (constraints?.maxSize ?? Infinity);
   const pendingUploads = uploads.filter((upload) => !upload.error);
-  const failedUploads = uploads.filter((upload) => upload.error);
+  const refusedUploads = uploads.filter(
+    (upload) => upload.error && isRefused(upload.file),
+  );
+  // Shown in the chat, whether on their way or failed
+  const outgoingUploads = uploads.filter(
+    (upload) => !refusedUploads.includes(upload),
+  );
 
   const messageCount =
-    (messages?.messages.length ?? 0) + sending.length + pendingUploads.length;
+    (messages?.messages.length ?? 0) + sending.length + outgoingUploads.length;
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "nearest" });
   }, [messageCount]);
 
-  const { mutate: destroyRoom } = useMutation({
+  const [confirmingDestroy, setConfirmingDestroy] = useState(false);
+  const {
+    mutate: destroyRoom,
+    isPending: destroying,
+    isSuccess: destroyed,
+    isError: destroyFailed,
+    reset: resetDestroy,
+  } = useMutation({
     mutationFn: async () => {
-      await client.room.delete(null, { query: { roomId } });
+      const res = await client.room.delete(null, { query: { roomId } });
+      if (res.error) throw res.error;
     },
+    // In case the realtime event does not arrive
+    onSuccess: () => router.push("/new?destroyed=true"),
   });
 
   useRealtime({
@@ -225,10 +281,6 @@ const Page = () => {
   });
 
   const pickFiles = (files: File[]) => {
-    const isRefused = (file: File) =>
-      file.type.startsWith("video/") ||
-      file.size > (constraints?.maxSize ?? Infinity);
-
     // The uploader refuses these without storing them and says why
     startUpload({ files: files.filter(isRefused) });
     const accepted = files
@@ -258,20 +310,9 @@ const Page = () => {
       const id = nanoid();
       setOutbox((prev) => [...prev, { id, text }]);
       setInput("");
-      setSendError(false);
       sendMessage({ id, text });
     }
     inputRef.current?.focus();
-  };
-
-  const copyLink = async () => {
-    await navigator.clipboard.writeText(window.location.href);
-
-    setCopy(true);
-
-    setTimeout(() => {
-      setCopy(false);
-    }, 2000);
   };
 
   return (
@@ -296,20 +337,16 @@ const Page = () => {
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={copyLink}
-              aria-label="Copy room link"
-              title="Copy room link"
+              onClick={() => setSharing(true)}
+              aria-label="Share room"
+              title="Share room"
               className={iconButton}
             >
-              {copy ? (
-                <IconCheck className="size-4 text-leaf" />
-              ) : (
-                <IconCopy className="size-4" />
-              )}
+              <IconShare className="size-4" />
             </button>
             <button
               type="button"
-              onClick={() => destroyRoom()}
+              onClick={() => setConfirmingDestroy(true)}
               aria-label="Destroy room"
               title="Destroy room"
               className={`${iconButton} hover:!text-berry`}
@@ -321,7 +358,7 @@ const Page = () => {
 
         <div className="flex min-h-0 flex-1 flex-col p-3">
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-2 [scrollbar-width:none]">
-            {messages?.messages.length === 0 && sending.length === 0 && pendingUploads.length === 0 && (
+            {messages?.messages.length === 0 && sending.length === 0 && outgoingUploads.length === 0 && (
               <p className="flex h-full items-center justify-center text-center font-serif text-base font-semibold italic text-stone-600">
                 No messages yet, please start chatting
               </p>
@@ -370,21 +407,23 @@ const Page = () => {
             )}
             {sending.map((item) => (
               <div key={item.id} className="flex min-w-0 items-end justify-end gap-2">
-                <div className="flex min-w-0 max-w-[85%] flex-col items-end opacity-60">
+                <div className="flex min-w-0 max-w-[85%] flex-col items-end">
                   <p className="min-w-0 max-w-full whitespace-pre-wrap wrap-break-word rounded-xl rounded-br-none border-2 border-black bg-sun px-3 py-1.5 text-sm font-medium">
                     {item.text}
                   </p>
-                  <span className="text-xs text-stone-600">sending…</span>
+                  {item.failed && (
+                    <SendFailed onRetry={() => retryMessage(item)} />
+                  )}
                 </div>
                 <Avatar own />
               </div>
             ))}
-            {pendingUploads.map((upload) => (
+            {outgoingUploads.map((upload) => (
               <div key={upload.id} className="flex min-w-0 items-end justify-end gap-2">
-                <div className="min-w-0 max-w-[85%]">
+                <div className="flex min-w-0 max-w-[85%] flex-col items-end">
                   <PendingAttachment
                     file={upload.file}
-                    percent={upload.percent}
+                    loading={!upload.error}
                     onCancel={
                       upload.pending && upload.status !== "finishing"
                         ? () => {
@@ -394,6 +433,22 @@ const Page = () => {
                         : undefined
                     }
                   />
+                  {upload.error && (
+                    <SendFailed
+                      reason={upload.error.message}
+                      onRetry={() => {
+                        // False when the server already has it
+                        if (!upload.retry()) {
+                          clearUpload(upload.id);
+                          refetch();
+                        }
+                      }}
+                      onRemove={() => {
+                        upload.cancel();
+                        clearUpload(upload.id);
+                      }}
+                    />
+                  )}
                 </div>
                 <Avatar own />
               </div>
@@ -401,9 +456,9 @@ const Page = () => {
             <div ref={bottomRef} />
           </div>
 
-          {(failedUploads.length > 0 || picked.length > 0) && (
+          {(refusedUploads.length > 0 || picked.length > 0) && (
             <ul className="flex shrink-0 gap-2 overflow-x-auto px-1 pb-2 [scrollbar-width:none]">
-              {failedUploads.map((upload) => (
+              {refusedUploads.map((upload) => (
                 <FilePreview
                   key={upload.id}
                   file={upload.file}
@@ -426,12 +481,6 @@ const Page = () => {
             </ul>
           )}
 
-          {sendError && (
-            <p role="alert" className="px-1 pb-1 text-xs font-semibold text-berry">
-              Message not sent. Please try again.
-            </p>
-          )}
-
           <div className="shrink-0 rounded-2xl border-2 border-black bg-paper focus-within:shadow-[3px_3px_0_#111]">
             <textarea
               ref={inputRef}
@@ -451,7 +500,7 @@ const Page = () => {
                   submit();
                 }
               }}
-              className="block max-h-28 min-h-12 w-full resize-none overflow-y-auto px-3 pt-2.5 pb-1 text-sm text-stone-900 placeholder:text-stone-500 focus:outline-none"
+              className="block max-h-28 min-h-12 w-full resize-none overflow-y-auto px-3 pt-2.5 pb-1 text-base font-medium  text-stone-900 placeholder:text-stone-500 focus:outline-none"
             />
 
             <div className="flex h-10 items-center justify-between px-2 pb-1">
@@ -501,6 +550,26 @@ const Page = () => {
           </div>
         </div>
       </div>
+
+      {sharing && <ShareDialog onClose={() => setSharing(false)} />}
+
+      {confirmingDestroy && (
+        <ConfirmDialog
+          title="Destroy this room?"
+          description="All messages and files will be permanently deleted for everyone in the room. This cannot be undone."
+          confirmLabel="Delete room"
+          pendingLabel="Deleting…"
+          pending={destroying || destroyed}
+          error={
+            destroyFailed ? "Room not deleted. Please try again." : undefined
+          }
+          onConfirm={() => destroyRoom()}
+          onCancel={() => {
+            setConfirmingDestroy(false);
+            resetDestroy();
+          }}
+        />
+      )}
     </main>
   );
 };

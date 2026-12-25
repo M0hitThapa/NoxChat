@@ -14,7 +14,7 @@ import {
   IconUsers,
 } from "@tabler/icons-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useState, useTransition } from "react";
 
 const PRESETS = [
   { label: "10 min", seconds: 60 * 10 },
@@ -63,15 +63,20 @@ function NewRoom() {
     setMinutes(String((seconds % 3600) / 60));
   };
 
-  const { mutate: createRoom, isPending } = useMutation({
+  // Stays true until the room page is ready to show
+  const [isOpening, startOpening] = useTransition();
+  const {
+    mutate: createRoom,
+    isPending: isCreating,
+    isError: createFailed,
+  } = useMutation({
     mutationFn: async () => {
       const res = await client.room.create.post({ ttl });
-
-      if (res.status === 200) {
-        router.push(`/room/${res.data?.roomId}`);
-      }
+      if (res.error) throw res.error;
+      startOpening(() => router.push(`/room/${res.data.roomId}`));
     },
   });
+  const isPending = isCreating || isOpening;
 
   return (
     <main className="flex flex-1 items-center justify-center p-4">
@@ -150,12 +155,22 @@ function NewRoom() {
             )}
           </fieldset>
 
+          {createFailed && (
+            <p role="alert" className="text-xs font-semibold text-berry">
+              Room not created. Please try again.
+            </p>
+          )}
+
           <button
             onClick={() => createRoom()}
             disabled={isPending || !isValidTtl}
             className="sticker bg-blush px-4 py-2.5 text-sm"
           >
-            {isPending ? "Creating room..." : "Create secure room"}
+            {isOpening
+              ? "Opening room..."
+              : isCreating
+                ? "Creating room..."
+                : "Create secure room"}
           </button>
         </div>
       </div>
