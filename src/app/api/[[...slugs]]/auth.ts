@@ -9,12 +9,9 @@ class AuthError extends Error {
 }
 
 
-export const AuthMiddleware = new Elysia({ name: "auth" }).error({ AuthError }).onError(({code,set }) => {
+export const AuthMiddleware = new Elysia({ name: "auth" }).error({ AuthError }).onError({ as: "scoped" }, ({ code, status }) => {
   if (code === "AuthError") {
-    set.status = 401
-    return {
-      error:"Unauthorized"
-    }
+    return status(401, { error: "Unauthorized" })
   }
 })
   .derive({ as: "scoped" }, ( async ({ query, cookie }) => {

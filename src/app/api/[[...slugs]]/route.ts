@@ -4,11 +4,21 @@ import { nanoid } from "nanoid";
 import { AuthMiddleware } from "./auth";
 import z from "zod";
 import { Message, realtime } from "@/lib/realtime";
-
-const ROOM_TTL_SECONDS = 60 * 10;
+import { after } from "next/server";
+import { bucket } from "@/lib/blob";
+import {
+  deleteRoomFiles,
+  filesKey,
+  type RoomFile,
+  sweepExpiredRoomFiles,
+} from "@/lib/room-files";
+import {
+  MAX_ROOM_TTL_SECONDS,
+  MIN_ROOM_TTL_SECONDS,
+} from "@/lib/room-ttl";
 
 const rooms = new Elysia({ prefix: "/room" })
-  .post("/create", async () => {
+  .post("/create", async ({ body }) => {
     const roomId = nanoid();
 
     await redis.hset(`meta:${roomId}`, {
@@ -16,8 +26,13 @@ const rooms = new Elysia({ prefix: "/room" })
       createdAt: Date.now(),
     });
 
-    await redis.expire(`meta:${roomId}`, ROOM_TTL_SECONDS);
+    await redis.expire(`meta:${roomId}`, body.ttl);
+    after(sweepExpiredRoomFiles);
     return { roomId };
+  }, {
+    body: z.object({
+      ttl: z.number().int().min(MIN_ROOM_TTL_SECONDS).max(MAX_ROOM_TTL_SECONDS),
+    }),
   })
   .use(AuthMiddleware)
   .get(
@@ -41,6 +56,7 @@ const rooms = new Elysia({ prefix: "/room" })
         redis.del(`meta:${auth.roomId}`),
         redis.del(`messages:${auth.roomId}`),
       ])
+      await deleteRoomFiles(auth.roomId)
     },
     { query: z.object({ roomId: z.string() }) }
   )
@@ -107,8 +123,33 @@ const messages = new Elysia({ prefix: "/messages" })
     {
       query: z.object({ roomId: z.string() }),
     },
+  )
+  .get(
+    "/file/:id",
+    async ({ auth, params, query, set, status, redirect }) => {
+      const file = await redis.hget<RoomFile>(filesKey(auth.roomId), params.id);
+      if (!file) return status(404, "File not found");
+
+      const { url } = await bucket.signedReadUrl(file.path, {
+        expiresIn: "2m",
+        downloadAs: query.download ? file.name : undefined,
+      });
+      set.headers["cache-control"] = "no-store";
+      return redirect(url, 302);
+    },
+    {
+      params: z.object({ id: z.string() }),
+      query: z.object({ roomId: z.string(), download: z.string().optional() }),
+    },
   );
-const app = new Elysia({ prefix: "/api" }).use(rooms).use(messages);
+
+// Public on purpose: it only removes files of rooms that have already ended.
+const cleanup = new Elysia().get("/cleanup", async () => {
+  await sweepExpiredRoomFiles();
+  return { ok: true };
+});
+
+const app = new Elysia({ prefix: "/api" }).use(cleanup).use(rooms).use(messages);
 
 export const GET = app.fetch;
 export const POST = app.fetch;

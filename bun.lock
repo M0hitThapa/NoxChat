@@ -8,6 +8,7 @@
         "@elysiajs/eden": "^1.4.9",
         "@tabler/icons-react": "^3.46.0",
         "@tanstack/react-query": "^5.101.4",
+        "@upstash/blob": "^0.0.16",
         "@upstash/realtime": "^1.1.0",
         "@upstash/redis": "^1.38.0",
         "date-fns": "^4.4.0",
@@ -323,6 +324,8 @@
     "@unrs/resolver-binding-win32-ia32-msvc": ["@unrs/resolver-binding-win32-ia32-msvc@1.12.2", "", { "os": "win32", "cpu": "ia32" }, "sha512-WD9sY00OfpHVGfsnHZoA8jVT+esS/Bg8z8jzxp5BnDCjjwsuKsPQrzswwpFy4J1AUJbXPRfkpcX0mXrzeXW79g=="],
 
     "@unrs/resolver-binding-win32-x64-msvc": ["@unrs/resolver-binding-win32-x64-msvc@1.12.2", "", { "os": "win32", "cpu": "x64" }, "sha512-nAB74NfSNKknqQ1RrYj6uz8FcXEomu/MATJZxh/x+BArzN2U3JbOYC0APYzUIGhVY3m5hRxA8VPNdPBoG8txlA=="],
+
+    "@upstash/blob": ["@upstash/blob@0.0.16", "", { "peerDependencies": { "react": ">=18" }, "optionalPeers": ["react"] }, "sha512-25klpu6OpzfAW+s8kjYT0Y18EyrlN2Ec2h2xjQbtTEX1hXNS2VXp7xtYM3KdAOh9hRwsOVkhze+Awd6UlcTZFw=="],
 
     "@upstash/realtime": ["@upstash/realtime@1.1.0", "", { "peerDependencies": { "@upstash/redis": ">=1.35.4", "react": ">=16.8.0", "react-dom": ">=16.8.0", "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["react", "react-dom"] }, "sha512-UbV946T0rR8iBPNCkhrLMDmyJYgcQxHueu5RW5nsyNzFAAAOxBJWVRRW+bO77LON4bQuRrb3/Xx1WAkGf7sESw=="],
 

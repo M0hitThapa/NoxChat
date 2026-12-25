@@ -1,10 +1,17 @@
 import type { Metadata } from "next";
-import { Rubik } from "next/font/google";
+import { Lora, Manrope } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/providers";
+import { FlowerField } from "@/components/flower-field";
 
-const rubik = Rubik({
-  variable:"--font-rubik",
+const lora = Lora({
+  variable: "--font-lora",
+  subsets: ["latin"],
+  style: ["normal", "italic"],
+});
+
+const manrope = Manrope({
+  variable: "--font-manrope",
   subsets: ["latin"],
 });
 
@@ -19,8 +26,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${rubik.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col bg-white text-neutral-900">
+    <html lang="en" className={`${lora.variable} ${manrope.variable} h-full antialiased`}>
+      <body className="min-h-full flex flex-col bg-cream text-stone-900">
+        <FlowerField />
         <Providers>{children}</Providers>
       </body>
     </html>

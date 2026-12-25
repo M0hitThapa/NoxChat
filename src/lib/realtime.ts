@@ -7,7 +7,13 @@ const message =  z.object({
   roomId: z.string(),
   timeStamp: z.number(),
   text: z.string(),
-  token:z.string().optional()
+  token:z.string().optional(),
+  attachment: z.object({
+    id: z.string(),
+    name: z.string(),
+    type: z.string(),
+    size: z.number(),
+  }).optional()
 
 
 })

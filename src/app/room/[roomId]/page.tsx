@@ -1,94 +1,48 @@
 "use client";
 
+import { Attachment } from "@/components/attachment";
+import { FilePreview } from "@/components/file-preview";
 import { useUserName } from "@/hooks/use-username";
 import { client } from "@/lib/client";
 import { useRealtime } from "@/lib/realtime-client";
-import { IconCheck } from "@tabler/icons-react";
+import { useUpload } from "@/lib/upload-hooks";
+import {
+  IconArrowUp,
+  IconCheck,
+  IconCopy,
+  IconMicrophone,
+  IconPaperclip,
+  IconTrash,
+} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
+import { nanoid } from "nanoid";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 function formatTimeRemaining(seconds: number) {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
+  const hours = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  const secs = (seconds % 60).toString().padStart(2, "0");
 
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
+  return hours > 0
+    ? `${hours}:${mins.toString().padStart(2, "0")}:${secs}`
+    : `${mins}:${secs}`;
 }
 
-const CopyIcon = ({ className }: { className?: string }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 24 24"
-    width="24"
-    height="24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-  >
-    <path d="M9 15C9 12.1716 9 10.7574 9.87868 9.87868C10.7574 9 12.1716 9 15 9L16 9C18.8284 9 20.2426 9 21.1213 9.87868C22 10.7574 22 12.1716 22 15V16C22 18.8284 22 20.2426 21.1213 21.1213C20.2426 22 18.8284 22 16 22H15C12.1716 22 10.7574 22 9.87868 21.1213C9 20.2426 9 18.8284 9 16L9 15Z" />
-    <path d="M16.9999 9C16.9975 6.04291 16.9528 4.51121 16.092 3.46243C15.9258 3.25989 15.7401 3.07418 15.5376 2.90796C14.4312 2 12.7875 2 9.5 2C6.21252 2 4.56878 2 3.46243 2.90796C3.25989 3.07417 3.07418 3.25989 2.90796 3.46243C2 4.56878 2 6.21252 2 9.5C2 12.7875 2 14.4312 2.90796 15.5376C3.07417 15.7401 3.25989 15.9258 3.46243 16.092C4.51121 16.9528 6.04291 16.9975 9 16.9999" />
-  </svg>
-);
+function Avatar({ own }: { own?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`squircle size-5 shrink-0 rounded-[45%] border-2 border-black ${
+        own ? "bg-sky" : "bg-blush"
+      }`}
+    />
+  );
+}
 
-const DestroyIcon = ({ className }: { className?: string }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 24 24"
-    width="24"
-    height="24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-  >
-    <path d="M16 15C16 18.866 12.866 22 9 22C5.13401 22 2 18.866 2 15C2 11.134 5.13401 8 9 8C12.866 8 16 11.134 16 15Z" />
-    <path d="M12 8.5L11.4685 7.17126C11.3094 6.77352 11.2299 6.57465 11.1227 6.40981C10.8287 5.95761 10.3645 5.64333 9.83543 5.53829C9.64256 5.5 9.42838 5.5 9 5.5C8.57162 5.5 8.35744 5.5 8.16457 5.53829C7.63553 5.64333 7.17133 5.95761 6.87732 6.40981C6.77014 6.57465 6.69059 6.77352 6.5315 7.17126L6 8.5" />
-    <path d="M22 7.5L20.5 6M20.5 6L19 4.5M20.5 6L19 7.5M20.5 6L22 4.5" />
-    <path d="M17 5.99993C14 5.99993 14.4095 3.43983 11.8598 2.26722C9.61977 1.23706 8.77077 3.40757 9.05199 5" />
-  </svg>
-);
-
-const ArrowIcon = ({ className }: { className?: string }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 24 24"
-    width="24"
-    height="24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-  >
-    <path d="M12.5 18C12.5 18 18.5 13.5811 18.5 12C18.5 10.4188 12.5 6 12.5 6" />
-    <path d="M5.50005 18C5.50005 18 11.5 13.5811 11.5 12C11.5 10.4188 5.5 6 5.5 6" />
-  </svg>
-);
-
-const ArrowUp = ({ className }: { className?: string }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 24 24"
-    width="24"
-    height="24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-  >
-    <path d="M12 5.5V19" />
-    <path d="M18 11C18 11 13.5811 5.00001 12 5C10.4188 4.99999 6 11 6 11" />
-  </svg>
-);
+const iconButton =
+  "flex size-7 cursor-pointer items-center justify-center rounded-full text-stone-700 hover:bg-black/10 hover:text-black disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
 
 const Page = () => {
   const [copy, setCopy] = useState(false);
@@ -96,7 +50,7 @@ const Page = () => {
   const [input, setInput] = useState("");
   const router = useRouter();
 
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const { username } = useUserName();
 
   const params = useParams();
@@ -127,7 +81,9 @@ const Page = () => {
 
   useEffect(() => {
     if (timeRemaining === 0) {
-      router.push("/?destroyed=true");
+      // Remove the room's files right away instead of at the next sweep
+      fetch("/api/cleanup", { keepalive: true }).catch(() => {});
+      router.push("/new?destroyed=true");
     }
   }, [timeRemaining, router]);
 
@@ -141,6 +97,13 @@ const Page = () => {
     },
   });
 
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const messageCount = messages?.messages.length;
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: "nearest" });
+  }, [messageCount]);
+
   const { mutate: sendMessage, isPending } = useMutation({
     mutationFn: async ({ text }: { text: string }) => {
       await client.messages.post(
@@ -153,6 +116,26 @@ const Page = () => {
         },
       );
       setInput("");
+    },
+  });
+
+  // Picked files wait here, previewed above the input, until they are sent
+  const [picked, setPicked] = useState<{ id: string; file: File }[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const {
+    start: startUpload,
+    uploads,
+    clear: clearUpload,
+    accept,
+    constraints,
+  } = useUpload({
+    // The browser remembers unfinished uploads per URL, so the room must be in
+    // it: otherwise re-picking a file here could resume another room's upload.
+    endpoint: `/api/upload?roomId=${encodeURIComponent(roomId)}`,
+    headers: () => ({ "x-sender": username }),
+    onDone: (upload) => {
+      clearUpload(upload.id);
+      refetch();
     },
   });
 
@@ -170,10 +153,39 @@ const Page = () => {
         refetch();
       }
       if (event === "chat.destroy") {
-        router.push("/?destroyed=true");
+        router.push("/new?destroyed=true");
       }
     },
   });
+
+  const pickFiles = (files: File[]) => {
+    const isRefused = (file: File) =>
+      file.type.startsWith("video/") ||
+      file.size > (constraints?.maxSize ?? Infinity);
+
+    // The uploader refuses these without storing them and says why
+    startUpload({ files: files.filter(isRefused) });
+    setPicked((prev) => [
+      ...prev,
+      ...files
+        .filter((file) => !isRefused(file))
+        .map((file) => ({ id: nanoid(), file })),
+    ]);
+    inputRef.current?.focus();
+  };
+
+  const canSend = (!!input.trim() || picked.length > 0) && !isPending;
+
+  const submit = () => {
+    if (!canSend) return;
+    if (picked.length > 0) {
+      startUpload({ files: picked.map(({ file }) => file) });
+      setPicked([]);
+    }
+    const text = input.trim();
+    if (text) sendMessage({ text });
+    inputRef.current?.focus();
+  };
 
   const copyLink = async () => {
     await navigator.clipboard.writeText(window.location.href);
@@ -186,122 +198,189 @@ const Page = () => {
   };
 
   return (
-    <main className="min-h-screen bg-white">
-      <div className="h-screen max-w-4xl mx-auto border-x border-neutral-100 shadow-md flex flex-col">
-        {/* Header */}
-        <header className="p-3 flex items-center justify-between border-b border-neutral-200/80">
-          <div className="flex items-center gap-4">
-            {/* Room ID */}
-            <div className="flex items-center justify-center gap-2">
-              <span className="text-sm text-shadow-2xs text-neutral-800">
-                ROOM ID
-              </span>
+    <main className="flex h-dvh justify-center p-2 sm:p-6">
+      <div className="window flex h-full w-full min-w-0 max-w-3xl flex-col overflow-hidden">
+        <header className="flex shrink-0 items-center justify-between border-b-[3px] border-frame px-3 py-2">
+          <p className="flex items-center gap-2 font-serif text-sm font-semibold italic">
+            Self-destructs in{" "}
+            <span
+              className={`rounded-md px-2.5 py-1 font-sans not-italic tabular-nums text-stone-100 ${
+                timeRemaining !== null && timeRemaining < 60
+                  ? "bg-berry"
+                  : "bg-leaf"
+              }`}
+            >
+              {timeRemaining !== null
+                ? formatTimeRemaining(timeRemaining)
+                : "__:__"}
+            </span>
+          </p>
 
-              <span>:</span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={copyLink}
+              aria-label="Copy room link"
+              title="Copy room link"
+              className={iconButton}
+            >
+              {copy ? (
+                <IconCheck className="size-4 text-leaf" />
+              ) : (
+                <IconCopy className="size-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => destroyRoom()}
+              aria-label="Destroy room"
+              title="Destroy room"
+              className={`${iconButton} hover:!text-berry`}
+            >
+              <IconTrash className="size-4" />
+            </button>
+          </div>
+        </header>
 
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-cyan-700 text-md font-normal">
-                  {roomId}
-                </span>
+        <div className="flex min-h-0 flex-1 flex-col p-3">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-2 [scrollbar-width:none]">
+            {messages?.messages.length === 0 && (
+              <p className="flex h-full items-center justify-center text-center font-serif text-base font-semibold italic text-stone-600">
+                No messages yet, please start chatting
+              </p>
+            )}
 
-                <button onClick={copyLink}>
-                  {copy ? (
-                    <IconCheck className="text-green-600 font-semibold" />
+            {messages?.messages.map((msg) =>
+              msg.sender === username ? (
+                <div
+                  key={msg.id}
+                  title={format(msg.timeStamp, "HH:mm")}
+                  className="flex min-w-0 items-end justify-end gap-2"
+                >
+                  {msg.attachment ? (
+                    <div className="min-w-0 max-w-[85%]">
+                      <Attachment own roomId={roomId} attachment={msg.attachment} />
+                    </div>
                   ) : (
-                    <CopyIcon className="text-neutral-700 hover:text-neutral-400 font-semibold cursor-pointer" />
+                    <p className="min-w-0 max-w-[85%] whitespace-pre-wrap wrap-break-word rounded-xl rounded-br-none border-2 border-black bg-sun px-3 py-1.5 text-sm font-medium">
+                      {msg.text}
+                    </p>
                   )}
+                  <Avatar own />
+                </div>
+              ) : (
+                <div key={msg.id} className="flex min-w-0 items-start gap-2">
+                  <Avatar />
+                  <div className="min-w-0 max-w-[85%]">
+                    {msg.attachment ? (
+                      <Attachment roomId={roomId} attachment={msg.attachment} />
+                    ) : (
+                      <p className="w-fit max-w-full whitespace-pre-wrap wrap-break-word rounded-xl rounded-tl-none border-2 border-black bg-paper px-3 py-1.5 text-sm font-medium">
+                        {msg.text}
+                      </p>
+                    )}
+                    <span className="text-xs text-stone-600">
+                      {msg.sender} · {format(msg.timeStamp, "HH:mm")}
+                    </span>
+                  </div>
+                </div>
+              ),
+            )}
+            <div ref={bottomRef} />
+          </div>
+
+          {(uploads.length > 0 || picked.length > 0) && (
+            <ul className="flex shrink-0 gap-2 overflow-x-auto px-1 pb-2 [scrollbar-width:none]">
+              {uploads.map((upload) => (
+                <FilePreview
+                  key={upload.id}
+                  file={upload.file}
+                  error={upload.error?.message}
+                  onRemove={() => {
+                    upload.cancel();
+                    clearUpload(upload.id);
+                  }}
+                />
+              ))}
+              {picked.map(({ id, file }) => (
+                <FilePreview
+                  key={id}
+                  file={file}
+                  onRemove={() =>
+                    setPicked((prev) => prev.filter((item) => item.id !== id))
+                  }
+                />
+              ))}
+            </ul>
+          )}
+
+          <div className="shrink-0 rounded-2xl border-2 border-black bg-paper focus-within:shadow-[3px_3px_0_#111]">
+            <textarea
+              ref={inputRef}
+              aria-label="Message"
+              placeholder="Type a message..."
+              autoFocus
+              maxLength={1000}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault();
+                  submit();
+                }
+              }}
+              className="block max-h-28 min-h-12 w-full resize-none overflow-y-auto px-3 pt-2.5 pb-1 text-sm text-stone-900 placeholder:text-stone-500 focus:outline-none"
+            />
+
+            <div className="flex h-10 items-center justify-between px-2 pb-1">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                hidden
+                accept={accept}
+                onChange={(e) => {
+                  pickFiles(Array.from(e.target.files ?? []));
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={!username}
+                aria-label="Attach file"
+                title="Attach an image or document (up to 10 MB)"
+                className={iconButton}
+              >
+                <IconPaperclip className="size-4" />
+              </button>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled
+                  aria-label="Voice message"
+                  title="Voice messages coming soon"
+                  className={iconButton}
+                >
+                  <IconMicrophone className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={submit}
+                  disabled={!canSend}
+                  aria-label="Send message"
+                  className="flex size-7 cursor-pointer items-center justify-center rounded-full border-2 border-black bg-blush hover:bg-sun disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <IconArrowUp className="size-4" />
                 </button>
               </div>
             </div>
-
-            <div className="bg-neutral-300 h-8 w-px" />
-
-            <div className="flex items-center justify-center gap-2">
-              <span className="text-sm text-shadow-2xs text-neutral-800 uppercase">
-                Self-Destruct
-              </span>
-
-              <span>:</span>
-
-              <span
-                className={`text-md font-normal flex items-center gap-2 ${
-                  timeRemaining !== null && timeRemaining < 60
-                    ? "text-red-500"
-                    : "text-blue-500"
-                }`}
-              >
-                {timeRemaining !== null
-                  ? formatTimeRemaining(timeRemaining)
-                  : "__:__"}
-              </span>
-            </div>
           </div>
-
-          <button
-            onClick={() => destroyRoom()}
-            className="px-3 disabled:opacity-50 py-1.5 text-white cursor-pointer flex items-center justify-center gap-1 text-shadow-sm transition duration-300 font-medium rounded-full outline-2 outline-neutral-500 bg-gradient-to-t from-neutral-500 to-neutral-700 hover:from-red-500 hover:to-red-700 hover:outline-red-600"
-          >
-            <DestroyIcon className="text-neutral-100 font-black size-5" />
-            Destroy now
-          </button>
-        </header>
-
-        <div className="flex-1 overflow-y-auto p-4 scrollbar-thin space-y-4">
-          {messages?.messages.length === 0 && (
-            <div className="flex items-center justify-center h-full">
-              <p>No messages yet, please start chatting</p>
-            </div>
-          )}
-          {messages?.messages.map((msg) => (
-            <div key={msg.id} className="flex flex-col items-start">
-              <div className="max-w-[80%] group">
-                <div className="flex items-baseline gap-3 mb-1">
-                  <span
-                    className={`text-xs font-semibold ${msg.sender === username ? "text-green-500" : "text-blue-500"}`}
-                  >
-                    {msg.sender === username ? "YOU" : msg.sender}
-                  </span>
-                  <span className="text-sm text-neutral-400">
-                    {format(msg.timeStamp, "HH:mm")}
-                  </span>
-                </div>
-                <p className="text-sm text-neutral-600">{msg.text}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="relative h-16 flex items-center bg-white border-t border-neutral-200/80">
-          <span className="pl-4 text-neutral-500 flex items-center">
-            <ArrowIcon />
-          </span>
-
-          <input
-            ref={inputRef}
-            type="text"
-            autoFocus
-            value={input}
-            placeholder="Type Message..."
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && input.trim()) {
-                sendMessage({ text: input });
-                inputRef.current?.focus();
-              }
-            }}
-            className="flex-1 h-full text-lg text-neutral-800 bg-transparent px-3 outline-none"
-          />
-
-          <button
-            onClick={() => {
-              sendMessage({ text: input });
-              inputRef.current?.focus();
-            }}
-            disabled={!input.trim() || isPending}
-            className="border-2 border-neutral-600 bg-neutral-700 rounded-full p-2 text-neutral-100 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 hover:bg-neutral-600 hover:border-neutral-500"
-          >
-            <ArrowUp />
-          </button>
         </div>
       </div>
     </main>
