@@ -3,8 +3,11 @@
 import { Attachment, PendingAttachment } from "@/components/attachment";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FilePreview } from "@/components/file-preview";
+import { RecordingBar } from "@/components/recording-bar";
 import { ShareDialog } from "@/components/share-dialog";
 import { useUserName } from "@/hooks/use-username";
+import { useVisibleHeight } from "@/hooks/use-visible-height";
+import { useVoiceRecorder } from "@/hooks/use-voice-recorder";
 import { client } from "@/lib/client";
 import type { Message } from "@/lib/realtime";
 import { useRealtime } from "@/lib/realtime-client";
@@ -124,7 +127,8 @@ const Page = () => {
     },
   });
 
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const visibleHeight = useVisibleHeight();
   // Sent messages that the server has not confirmed yet
   const [outbox, setOutbox] = useState<
     { id: string; text: string; failed?: boolean }[]
@@ -207,7 +211,7 @@ const Page = () => {
     onDone: async (upload) => {
       const message = upload.blob.data?.message;
       if (message?.attachment) {
-        if (upload.file.type.startsWith("image/")) {
+        if (/^(image|audio)\//.test(upload.file.type)) {
           const url = URL.createObjectURL(upload.file);
           localUrlsRef.current.push(url);
           const { id } = message.attachment;
@@ -239,8 +243,10 @@ const Page = () => {
     (messages?.messages.length ?? 0) + sending.length + outgoingUploads.length;
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "nearest" });
-  }, [messageCount]);
+    // Only the list: scrollIntoView can also move the page and hide the header
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [messageCount, visibleHeight]);
 
   const [confirmingDestroy, setConfirmingDestroy] = useState(false);
   const {
@@ -297,6 +303,9 @@ const Page = () => {
     inputRef.current?.focus();
   };
 
+  // Sent as soon as it is recorded, leaving any typed text and picked files
+  const voice = useVoiceRecorder((file) => startUpload({ files: [file] }));
+
   const canSend = !!input.trim() || picked.length > 0;
 
   const submit = () => {
@@ -316,7 +325,10 @@ const Page = () => {
   };
 
   return (
-    <main className="flex h-dvh justify-center p-2 sm:p-6">
+    <main
+      style={{ height: visibleHeight }}
+      className="flex h-dvh justify-center p-2 sm:p-6"
+    >
       <div className="window flex h-full w-full min-w-0 max-w-3xl flex-col overflow-hidden">
         <header className="flex shrink-0 items-center justify-between border-b-[3px] border-frame px-3 py-2">
           <p className="flex items-center gap-2 font-serif text-sm font-semibold italic">
@@ -357,7 +369,7 @@ const Page = () => {
         </header>
 
         <div className="flex min-h-0 flex-1 flex-col p-3">
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-2 [scrollbar-width:none]">
+          <div ref={listRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto py-2 [scrollbar-width:none]">
             {messages?.messages.length === 0 && sending.length === 0 && outgoingUploads.length === 0 && (
               <p className="flex h-full items-center justify-center text-center font-serif text-base font-semibold italic text-stone-600">
                 No messages yet, please start chatting
@@ -453,7 +465,6 @@ const Page = () => {
                 <Avatar own />
               </div>
             ))}
-            <div ref={bottomRef} />
           </div>
 
           {(refusedUploads.length > 0 || picked.length > 0) && (
@@ -481,73 +492,89 @@ const Page = () => {
             </ul>
           )}
 
-          <div className="shrink-0 rounded-2xl border-2 border-black bg-paper focus-within:shadow-[3px_3px_0_#111]">
-            <textarea
-              ref={inputRef}
-              aria-label="Message"
-              placeholder="Type a message..."
-              autoFocus
-              maxLength={1000}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  e.preventDefault();
-                  submit();
-                }
-              }}
-              className="block max-h-28 min-h-12 w-full resize-none overflow-y-auto px-3 pt-2.5 pb-1 text-base font-medium  text-stone-900 placeholder:text-stone-500 focus:outline-none"
+          {voice.error && (
+            <p role="alert" className="shrink-0 px-2 pb-1 text-xs font-semibold text-berry">
+              {voice.error}
+            </p>
+          )}
+
+          {voice.status === "recording" && voice.stream ? (
+            <RecordingBar
+              stream={voice.stream}
+              seconds={voice.seconds}
+              onCancel={voice.cancel}
+              onSend={voice.send}
             />
-
-            <div className="flex h-10 items-center justify-between px-2 pb-1">
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                hidden
-                accept={accept}
-                onChange={(e) => {
-                  pickFiles(Array.from(e.target.files ?? []));
-                  e.target.value = "";
+          ) : (
+            <div className="shrink-0 rounded-2xl border-2 border-black bg-paper focus-within:shadow-[3px_3px_0_#111]">
+              <textarea
+                ref={inputRef}
+                aria-label="Message"
+                placeholder="Type a message..."
+                autoFocus
+                maxLength={1000}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing
+                  ) {
+                    e.preventDefault();
+                    submit();
+                  }
                 }}
+                className="block max-h-28 min-h-12 w-full resize-none overflow-y-auto px-3 pt-2.5 pb-1 text-base font-medium  text-stone-900 placeholder:text-stone-500 focus:outline-none"
               />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={!username}
-                aria-label="Attach file"
-                title="Attach an image or document (up to 10 MB)"
-                className={iconButton}
-              >
-                <IconPaperclip className="size-4" />
-              </button>
 
-              <div className="flex items-center gap-1">
+              <div className="flex h-10 items-center justify-between px-2 pb-1">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  hidden
+                  accept={accept}
+                  onChange={(e) => {
+                    pickFiles(Array.from(e.target.files ?? []));
+                    e.target.value = "";
+                  }}
+                />
                 <button
                   type="button"
-                  disabled
-                  aria-label="Voice message"
-                  title="Voice messages coming soon"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={!username}
+                  aria-label="Attach file"
+                  title="Attach an image or document (up to 10 MB)"
                   className={iconButton}
                 >
-                  <IconMicrophone className="size-4" />
+                  <IconPaperclip className="size-4" />
                 </button>
-                <button
-                  type="button"
-                  onClick={submit}
-                  disabled={!canSend}
-                  aria-label="Send message"
-                  className="flex size-7 cursor-pointer items-center justify-center rounded-full border-2 border-black bg-blush hover:bg-sun disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <IconArrowUp className="size-4" />
-                </button>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={voice.start}
+                    disabled={!username || voice.status !== "idle"}
+                    aria-label="Record voice message"
+                    title="Record a voice message (up to 5 minutes)"
+                    className={iconButton}
+                  >
+                    <IconMicrophone className="size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={submit}
+                    disabled={!canSend}
+                    aria-label="Send message"
+                    className="flex size-7 cursor-pointer items-center justify-center rounded-full border-2 border-black bg-blush hover:bg-sun disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <IconArrowUp className="size-4" />
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
 

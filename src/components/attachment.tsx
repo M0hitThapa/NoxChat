@@ -1,6 +1,8 @@
 "use client";
 
+import { VoicePlayer } from "@/components/voice-player";
 import type { Message } from "@/lib/realtime";
+import { formatDuration, VOICE_TYPES, voiceDuration } from "@/lib/voice";
 import { IconDownload, IconFileText, IconX } from "@tabler/icons-react";
 import { formatBytes } from "@upstash/blob/react";
 import { useCallback, useState } from "react";
@@ -23,7 +25,7 @@ export function Attachment({
   roomId: string;
   attachment: NonNullable<Message["attachment"]>;
   own?: boolean;
-  /** The sender's own copy of an image, shown without downloading it */
+  /** The sender's own copy of an image or recording, used without downloading it */
   localUrl?: string;
 }) {
   const [failed, setFailed] = useState(false);
@@ -55,6 +57,18 @@ export function Attachment({
           </a>
         )}
       </div>
+    );
+  }
+
+  if (VOICE_TYPES.includes(type)) {
+    return (
+      <VoicePlayer
+        id={id}
+        name={name}
+        src={localUrl ?? url}
+        downloadUrl={`${url}&download=1`}
+        own={own}
+      />
     );
   }
 
@@ -131,6 +145,8 @@ export function PendingAttachment({
     [file],
   );
 
+  const duration = VOICE_TYPES.includes(file.type) ? voiceDuration(file.name) : null;
+
   return PREVIEWABLE.includes(file.type) ? (
     <div className="relative w-fit max-w-full">
       {/* eslint-disable-next-line @next/next/no-img-element -- local file */}
@@ -156,8 +172,12 @@ export function PendingAttachment({
         <IconFileText className="size-6 shrink-0" />
       )}
       <span className="min-w-0">
-        <span className="block truncate">{file.name}</span>
-        <span className="block text-xs opacity-70">{formatBytes(file.size)}</span>
+        <span className="block truncate">
+          {duration === null ? file.name : "Voice message"}
+        </span>
+        <span className="block text-xs opacity-70">
+          {duration === null ? formatBytes(file.size) : formatDuration(duration)}
+        </span>
       </span>
       {/* Keeps the width the same once the download icon appears */}
       <span aria-hidden className="size-4 shrink-0" />

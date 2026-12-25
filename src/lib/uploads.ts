@@ -3,7 +3,7 @@ import { BlobError, uploadHandler } from "@upstash/blob";
 import { nanoid } from "nanoid";
 import { cookies } from "next/headers";
 import { bucket } from "./blob";
-import { isVideo } from "./is-video";
+import { isDeclaredAudio, isVideo } from "./is-video";
 import { type Message, realtime } from "./realtime";
 import { redis } from "./redis";
 import {
@@ -12,6 +12,7 @@ import {
   type RoomFile,
   trackRoomFiles,
 } from "./room-files";
+import { VOICE_TYPES } from "./voice";
 
 const DOCUMENT_TYPES = [
   "application/pdf",
@@ -40,7 +41,7 @@ export const uploads = uploadHandler({
   bucket,
   constraints: {
     maxSize: "10mb",
-    contentTypes: ["image/*", ...DOCUMENT_TYPES],
+    contentTypes: ["image/*", ...VOICE_TYPES, ...DOCUMENT_TYPES],
   },
 
   // Runs on every request: only the room's members may upload to it.
@@ -82,7 +83,8 @@ export const uploads = uploadHandler({
     if (remaining <= 0) throw new BlobError("not_found");
 
     // The upload check trusts the browser and lets renamed videos through.
-    if (isVideo(await readHead(path))) {
+    const head = await readHead(path);
+    if (isVideo(head) && !isDeclaredAudio(head, contentType)) {
       throw new BlobError("content_type_not_allowed", {
         message: `${file.name} is a video, which can't be shared`,
       });
