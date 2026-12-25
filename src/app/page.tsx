@@ -3,8 +3,8 @@ import Link from "next/link";
 
 export default function Home() {
   return (
-    <main className="flex flex-col items-center justify-center gap-10 max-h-screen overflow-hidden">
-      <div className=" max-w-4xl mx-auto pt-40 w-full">
+    <main className="flex flex-col items-center justify-center gap-10  ">
+      <div className=" max-w-4xl mx-auto pt-24 w-full">
         <div className="flex flex-col items-center justify-center gap-8 mt-40">
           <h1 className="text-5xl flex flex-col items-center justify-center font-normal text-shadow-x tracking-tight">
             <span>Private Chats That Vanish in 10 Minutes</span>
